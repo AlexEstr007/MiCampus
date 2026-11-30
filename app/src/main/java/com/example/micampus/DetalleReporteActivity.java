@@ -12,7 +12,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.Arrays;
 
-// Detalle / editar reporte
+// Detalle / editar reporte (datos de Firestore)
 public class DetalleReporteActivity extends AppCompatActivity {
 
     @Override
@@ -23,13 +23,34 @@ public class DetalleReporteActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.barraTitulo)).setText("Detalle del reporte");
         findViewById(R.id.barraIzq).setOnClickListener(v -> finish());
 
-        DBHelper db = new DBHelper(this);
-        int id = getIntent().getIntExtra("id", 0);
-        Reporte r = db.obtenerReporte(id);
-        if (r == null) {   // por si el reporte ya no existe
+        String id = getIntent().getStringExtra("id");
+        if (id == null) {
             finish();
             return;
         }
+
+        FirestoreRepo.obtenerReporte(id, new FirestoreRepo.Callback<Reporte>() {
+            @Override
+            public void ok(Reporte r) {
+                if (r == null) {   // por si el reporte ya no existe
+                    finish();
+                    return;
+                }
+                mostrar(r);
+            }
+
+            @Override
+            public void error(String mensaje) {
+                Toast.makeText(DetalleReporteActivity.this, "No se pudo cargar el reporte",
+                        Toast.LENGTH_SHORT).show();
+                finish();
+            }
+        });
+    }
+
+    private void mostrar(Reporte r) {
+        final String id = r.id;
+        final String miCorreo = Sesion.get(this, "correo");
 
         ((TextView) findViewById(R.id.tvCategoria)).setText(
                 ReporteAdapter.icono(r.categoria) + "  " + r.categoria);
@@ -41,7 +62,7 @@ public class DetalleReporteActivity extends AppCompatActivity {
         String[] estados = {"Pendiente", "En proceso", "Solucionado"};
         spEstado.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, estados));
-        spEstado.setSelection(Arrays.asList(estados).indexOf(r.estado));
+        spEstado.setSelection(Math.max(0, Arrays.asList(estados).indexOf(r.estado)));
 
         // Solo el administrador puede cambiar el estado
         boolean esAdmin = Sesion.get(this, "rol").equals("admin");
@@ -52,10 +73,17 @@ public class DetalleReporteActivity extends AppCompatActivity {
 
         findViewById(R.id.btnActualizar).setOnClickListener(v -> {
             String nuevoEstado = spEstado.getSelectedItem().toString();
-            db.actualizarReporte(id, nuevoEstado, (int) rbCalificacion.getRating());
+            FirestoreRepo.actualizarReporte(id, nuevoEstado, (int) rbCalificacion.getRating());
             // Si el admin cambio el estado, se avisa al alumno por la API externa (ntfy)
             if (esAdmin && !nuevoEstado.equals(r.estado)) {
                 Notificador.avisarCambioEstado(this, r, nuevoEstado);
+                FirestoreRepo.registrarBitacora("Cambio de estado", miCorreo,
+                        r.categoria + " de " + r.correo + ": " + r.estado + " → " + nuevoEstado);
+                Analitica.evento(this, "cambio_estado", "estado", nuevoEstado);
+            }
+            if (!esAdmin && rbCalificacion.getRating() > 0) {
+                Analitica.evento(this, "calificacion_atencion", "estrellas",
+                        String.valueOf((int) rbCalificacion.getRating()));
             }
             Toast.makeText(this, "Reporte actualizado", Toast.LENGTH_SHORT).show();
             finish();
@@ -66,7 +94,9 @@ public class DetalleReporteActivity extends AppCompatActivity {
                         .setTitle("Eliminar reporte")
                         .setMessage("¿Seguro que quieres eliminar este reporte?")
                         .setPositiveButton("Eliminar", (dialogo, cual) -> {
-                            db.eliminarReporte(id);
+                            FirestoreRepo.eliminarReporte(id);
+                            FirestoreRepo.registrarBitacora("Reporte eliminado", miCorreo,
+                                    r.categoria + " de " + r.correo);
                             Toast.makeText(this, "Reporte eliminado", Toast.LENGTH_SHORT).show();
                             finish();
                         })

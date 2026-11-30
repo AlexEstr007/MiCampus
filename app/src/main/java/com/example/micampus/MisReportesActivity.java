@@ -8,15 +8,18 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.firebase.firestore.ListenerRegistration;
+
 import java.util.ArrayList;
 
-// Pantalla 5: Mis reportes (el administrador ve todos los reportes)
+// Pantalla 5: Mis reportes (el administrador ve todos). Se actualiza sola en tiempo real.
 public class MisReportesActivity extends AppCompatActivity {
 
     ListView lvReportes;
     TextView tvVacio;
-    DBHelper db;
-    ArrayList<Reporte> lista;
+    ArrayList<Reporte> lista = new ArrayList<>();
+    ReporteAdapter adaptador;
+    ListenerRegistration escucha;
     boolean esAdmin;
 
     @Override
@@ -24,10 +27,12 @@ public class MisReportesActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_mis_reportes);
 
-        db = new DBHelper(this);
         lvReportes = findViewById(R.id.lvReportes);
         tvVacio = findViewById(R.id.tvVacio);
         esAdmin = Sesion.get(this, "rol").equals("admin");
+
+        adaptador = new ReporteAdapter(this, lista);
+        lvReportes.setAdapter(adaptador);
 
         ((TextView) findViewById(R.id.barraTitulo)).setText(esAdmin ? "Todos los reportes" : "Mis reportes");
         findViewById(R.id.barraIzq).setOnClickListener(v -> finish());
@@ -39,27 +44,37 @@ public class MisReportesActivity extends AppCompatActivity {
         btnNuevo.setOnClickListener(v ->
                 startActivity(new Intent(this, NuevoReporteActivity.class)));
 
-        // Al tocar un reporte se abre su detalle
+        // Al tocar un reporte se abre su detalle (el id ahora es texto)
         lvReportes.setOnItemClickListener((padre, vista, posicion, id) -> {
+            Reporte r = adaptador.getItem(posicion);
+            if (r == null) return;
             Intent i = new Intent(this, DetalleReporteActivity.class);
-            i.putExtra("id", lista.get(posicion).id);
+            i.putExtra("id", r.id);
             startActivity(i);
         });
     }
 
-    // Se recarga la lista cada vez que se regresa a esta pantalla
     @Override
-    protected void onResume() {
-        super.onResume();
+    protected void onStart() {
+        super.onStart();
         if (!esAdmin) {
             Notificador.revisarAvisos(this);
         }
-        if (esAdmin) {
-            lista = db.obtenerReportes(null);
-        } else {
-            lista = db.obtenerReportes(Sesion.get(this, "correo"));
+        // Escucha en tiempo real: se ejecuta cada vez que cambia un reporte en Firestore
+        String correo = esAdmin ? null : Sesion.get(this, "correo");
+        escucha = FirestoreRepo.escucharReportes(correo, datos -> {
+            adaptador.clear();
+            adaptador.addAll(datos);
+            tvVacio.setVisibility(datos.isEmpty() ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (escucha != null) {
+            escucha.remove();
+            escucha = null;
         }
-        lvReportes.setAdapter(new ReporteAdapter(this, lista));
-        tvVacio.setVisibility(lista.isEmpty() ? View.VISIBLE : View.GONE);
     }
 }

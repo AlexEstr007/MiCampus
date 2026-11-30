@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "../../Desktop/Proyecto Final"
+		},
+		{
+			"path": "../../../../xampp/htdocs/php4c"
+		}
+	],
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "Proyecto Final"
+	}
+}

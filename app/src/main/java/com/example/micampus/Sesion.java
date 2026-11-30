@@ -26,6 +26,7 @@ public class Sesion {
     }
 
     public static void cerrar(Activity a) {
+        com.google.firebase.auth.FirebaseAuth.getInstance().signOut();
         a.getSharedPreferences("sesion", Context.MODE_PRIVATE).edit().clear().apply();
         Intent i = new Intent(a, LoginActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

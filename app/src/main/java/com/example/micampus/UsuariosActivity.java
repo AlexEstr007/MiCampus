@@ -1,7 +1,6 @@
 package com.example.micampus;
 
 import android.os.Bundle;
-import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -10,71 +9,105 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
-import java.util.ArrayList;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.firestore.ListenerRegistration;
 
-// Pantalla del administrador: lista de usuarios (restablecer contraseña / eliminar)
+import java.util.ArrayList;
+import java.util.HashMap;
+
+// Pantalla del administrador: usuarios en tiempo real (cambiar rol, restablecer contraseña, desactivar)
 public class UsuariosActivity extends AppCompatActivity {
 
-    DBHelper db;
     ListView lv;
-    ArrayList<String[]> usuarios;
+    ArrayList<Usuario> usuarios = new ArrayList<>();
+    HashMap<String, Integer> conteo = new HashMap<>();
+    ArrayList<String> textos = new ArrayList<>();
+    ArrayAdapter<String> adaptador;
+    ListenerRegistration escuchaUsuarios, escuchaReportes;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_usuarios);
 
-        db = new DBHelper(this);
         lv = findViewById(R.id.lvUsuarios);
         ((TextView) findViewById(R.id.barraTitulo)).setText("Usuarios");
         findViewById(R.id.barraIzq).setOnClickListener(v -> finish());
 
+        adaptador = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, textos);
+        lv.setAdapter(adaptador);
         lv.setOnItemClickListener((padre, vista, pos, id) -> opciones(usuarios.get(pos)));
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        cargar();
+    protected void onStart() {
+        super.onStart();
+        escuchaUsuarios = FirestoreRepo.escucharUsuarios(lista -> {
+            usuarios = lista;
+            refrescar();
+        });
+        // Se cuentan los reportes de cada usuario
+        escuchaReportes = FirestoreRepo.escucharReportes(null, lista -> {
+            conteo.clear();
+            for (Reporte r : lista) {
+                Integer n = conteo.get(r.correo);
+                conteo.put(r.correo, n == null ? 1 : n + 1);
+            }
+            refrescar();
+        });
     }
 
-    void cargar() {
-        usuarios = db.obtenerUsuarios();
-        ArrayList<String> textos = new ArrayList<>();
-        for (String[] u : usuarios) {
-            String rol = u[2].equals("admin") ? "Administrador" : "Alumno";
-            textos.add(u[0] + "\n" + u[1] + "\n" + rol + "  ·  " + u[3] + " reportes");
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (escuchaUsuarios != null) escuchaUsuarios.remove();
+        if (escuchaReportes != null) escuchaReportes.remove();
+    }
+
+    void refrescar() {
+        textos.clear();
+        for (Usuario u : usuarios) {
+            Integer n = conteo.get(u.correo);
+            String rol = u.rol.equals("admin") ? "Administrador" : "Alumno";
+            String extra = u.activo ? "" : "  ·  DESACTIVADA";
+            textos.add(u.nombre + "\n" + u.correo + "\n" + rol + "  ·  "
+                    + (n == null ? 0 : n) + " reportes" + extra);
         }
-        lv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, textos));
+        adaptador.notifyDataSetChanged();
         ((TextView) findViewById(R.id.tvTotalUsuarios)).setText(
                 "Usuarios registrados: " + usuarios.size());
     }
 
-    void opciones(String[] u) {
-        final String correo = u[1];
-        if (u[2].equals("admin")) {
-            Toast.makeText(this, "La cuenta de administrador no se puede modificar aquí",
-                    Toast.LENGTH_SHORT).show();
+    void opciones(Usuario u) {
+        final String miCorreo = Sesion.get(this, "correo");
+        if (u.correo.equalsIgnoreCase(miCorreo)) {
+            Toast.makeText(this, "No puedes modificar tu propia cuenta", Toast.LENGTH_SHORT).show();
             return;
         }
+        final String nuevoRol = u.rol.equals("admin") ? "alumno" : "admin";
+        String[] items = {
+                u.rol.equals("admin") ? "Cambiar a Alumno" : "Cambiar a Administrador",
+                "Enviar correo para restablecer contraseña",
+                u.activo ? "Desactivar cuenta" : "Activar cuenta"};
+
         new AlertDialog.Builder(this)
-                .setTitle(u[0])
-                .setItems(new String[]{"Restablecer contraseña", "Eliminar usuario"}, (d, cual) -> {
+                .setTitle(u.nombre)
+                .setItems(items, (d, cual) -> {
                     if (cual == 0) {
-                        db.restablecerPassword(correo, "123456");
-                        Toast.makeText(this, "Contraseña restablecida a 123456",
-                                Toast.LENGTH_LONG).show();
+                        FirestoreRepo.cambiarRol(u.correo, nuevoRol);
+                        FirestoreRepo.registrarBitacora("Cambio de rol", miCorreo,
+                                u.correo + " → " + nuevoRol);
+                    } else if (cual == 1) {
+                        FirebaseAuth.getInstance().sendPasswordResetEmail(u.correo)
+                                .addOnCompleteListener(t -> Toast.makeText(this,
+                                        t.isSuccessful() ? "Correo de restablecimiento enviado"
+                                                : "No se pudo enviar el correo",
+                                        Toast.LENGTH_LONG).show());
+                        FirestoreRepo.registrarBitacora("Restablecer contraseña", miCorreo, u.correo);
                     } else {
-                        new AlertDialog.Builder(this)
-                                .setTitle("Eliminar usuario")
-                                .setMessage("Se eliminará a " + u[0] + " y todos sus reportes. ¿Continuar?")
-                                .setPositiveButton("Eliminar", (d2, w) -> {
-                                    db.eliminarUsuario(correo);
-                                    Toast.makeText(this, "Usuario eliminado", Toast.LENGTH_SHORT).show();
-                                    cargar();
-                                })
-                                .setNegativeButton("Cancelar", null)
-                                .show();
+                        FirestoreRepo.cambiarActivo(u.correo, !u.activo);
+                        FirestoreRepo.registrarBitacora(u.activo ? "Cuenta desactivada" : "Cuenta activada",
+                                miCorreo, u.correo);
                     }
                 })
                 .show();

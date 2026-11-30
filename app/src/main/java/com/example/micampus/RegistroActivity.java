@@ -9,7 +9,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.auth.FirebaseAuth;
 
-// Registro de usuarios nuevos
+// Registro de usuarios nuevos: cuenta en Firebase Authentication + perfil en Firestore
 public class RegistroActivity extends AppCompatActivity {
 
     private FirebaseAuth auth;
@@ -27,11 +27,10 @@ public class RegistroActivity extends AppCompatActivity {
         EditText etNombre = findViewById(R.id.etNombre);
         EditText etCorreo = findViewById(R.id.etCorreo);
         EditText etPassword = findViewById(R.id.etPassword);
-        DBHelper db = new DBHelper(this);
 
         findViewById(R.id.btnRegistrar).setOnClickListener(v -> {
             String nombre = etNombre.getText().toString().trim();
-            String correo = etCorreo.getText().toString().trim();
+            String correo = etCorreo.getText().toString().trim().toLowerCase();
             String password = etPassword.getText().toString().trim();
 
             if (nombre.isEmpty() || correo.isEmpty() || password.isEmpty()) {
@@ -42,16 +41,34 @@ public class RegistroActivity extends AppCompatActivity {
                 Toast.makeText(this, "La contraseña debe tener al menos 6 caracteres",
                         Toast.LENGTH_SHORT).show();
             } else {
-                // Registro en Firebase
+                v.setEnabled(false);
                 auth.createUserWithEmailAndPassword(correo, password)
                         .addOnCompleteListener(this, task -> {
                             if (task.isSuccessful()) {
-                                // Opcional: guardar también en SQLite local
-                                db.registrarUsuario(nombre, correo, password);
-                                Toast.makeText(this, "Cuenta creada, ya puedes iniciar sesión",
-                                        Toast.LENGTH_SHORT).show();
-                                finish();
+                                // Ya hay sesion: se guarda el perfil del alumno en Firestore
+                                FirestoreRepo.guardarUsuario(nombre, correo, "alumno",
+                                        new FirestoreRepo.Callback<Boolean>() {
+                                            @Override
+                                            public void ok(Boolean listo) {
+                                                FirestoreRepo.registrarBitacora("Registro de usuario",
+                                                        correo, "Cuenta creada");
+                                                Analitica.evento(RegistroActivity.this, "registro_usuario", "rol", "alumno");
+                                                Toast.makeText(RegistroActivity.this,
+                                                        "Cuenta creada, ya puedes iniciar sesión",
+                                                        Toast.LENGTH_SHORT).show();
+                                                finish();
+                                            }
+
+                                            @Override
+                                            public void error(String mensaje) {
+                                                v.setEnabled(true);
+                                                Toast.makeText(RegistroActivity.this,
+                                                        "No se pudo guardar tu perfil: " + mensaje,
+                                                        Toast.LENGTH_LONG).show();
+                                            }
+                                        });
                             } else {
+                                v.setEnabled(true);
                                 String msg = task.getException() != null
                                         ? task.getException().getMessage()
                                         : "Error desconocido";

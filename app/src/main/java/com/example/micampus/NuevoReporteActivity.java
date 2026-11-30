@@ -9,7 +9,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-// Pantalla 4: Nuevo reporte
+// Pantalla 4: Nuevo reporte (se guarda en Firestore)
 public class NuevoReporteActivity extends AppCompatActivity {
 
     @Override
@@ -22,7 +22,6 @@ public class NuevoReporteActivity extends AppCompatActivity {
 
         Spinner spCategoria = findViewById(R.id.spCategoria);
         EditText etDescripcion = findViewById(R.id.etDescripcion);
-        DBHelper db = new DBHelper(this);
 
         String[] categorias = {"Selecciona una opción", "Fuga de agua", "Falla de luz", "Limpieza",
                 "Mobiliario y equipo", "Pagos y trámites", "Eventos", "Otro"};
@@ -37,8 +36,11 @@ public class NuevoReporteActivity extends AppCompatActivity {
             } else if (descripcion.isEmpty()) {
                 Toast.makeText(this, "Describe el problema", Toast.LENGTH_SHORT).show();
             } else {
-                db.agregarReporte(Sesion.get(this, "correo"),
-                        spCategoria.getSelectedItem().toString(), descripcion);
+                String correo = Sesion.get(this, "correo");
+                String categoria = spCategoria.getSelectedItem().toString();
+                FirestoreRepo.agregarReporte(correo, categoria, descripcion, null);
+                FirestoreRepo.registrarBitacora("Nuevo reporte", correo, categoria);
+                Analitica.evento(this, "nuevo_reporte", "categoria", categoria);
                 Toast.makeText(this, "Reporte enviado", Toast.LENGTH_SHORT).show();
                 finish();
             }

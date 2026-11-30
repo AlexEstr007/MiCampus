@@ -189,7 +189,7 @@ public class DBHelper extends SQLiteOpenHelper {
     // Convierte el renglon del cursor en un objeto Reporte
     private Reporte leerReporte(Cursor c) {
         Reporte r = new Reporte();
-        r.id = c.getInt(c.getColumnIndexOrThrow("id"));
+        r.id = String.valueOf(c.getInt(c.getColumnIndexOrThrow("id")));
         r.correo = c.getString(c.getColumnIndexOrThrow("correo"));
         r.categoria = c.getString(c.getColumnIndexOrThrow("categoria"));
         r.descripcion = c.getString(c.getColumnIndexOrThrow("descripcion"));

@@ -10,6 +10,11 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.EmailAuthProvider;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+
 // Pantalla 6: Perfil (editar nombre, cambiar contraseña, configuración)
 public class PerfilActivity extends AppCompatActivity {
 
@@ -49,7 +54,7 @@ public class PerfilActivity extends AppCompatActivity {
                         Toast.makeText(this, "El nombre no puede estar vacío", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    db.actualizarNombre(Sesion.get(this, "correo"), nombre);
+                    FirestoreRepo.actualizarNombre(Sesion.get(this, "correo"), nombre);
                     Sesion.actualizarNombre(this, nombre);
                     tvNombre.setText(nombre);
                     Toast.makeText(this, "Nombre actualizado", Toast.LENGTH_SHORT).show();
@@ -74,10 +79,26 @@ public class PerfilActivity extends AppCompatActivity {
                     if (nueva.length() < 6) {
                         Toast.makeText(this, "La contraseña debe tener al menos 6 caracteres",
                                 Toast.LENGTH_SHORT).show();
-                    } else if (db.cambiarPassword(Sesion.get(this, "correo"), actual, nueva)) {
-                        Toast.makeText(this, "Contraseña actualizada", Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(this, "La contraseña actual es incorrecta", Toast.LENGTH_SHORT).show();
+                        // La contraseña vive en Firebase Authentication: se confirma la actual y se cambia
+                        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+                        if (user == null || user.getEmail() == null) {
+                            Toast.makeText(this, "Vuelve a iniciar sesión", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        AuthCredential cred = EmailAuthProvider.getCredential(user.getEmail(), actual);
+                        user.reauthenticate(cred).addOnCompleteListener(t -> {
+                            if (!t.isSuccessful()) {
+                                Toast.makeText(this, "La contraseña actual es incorrecta",
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                user.updatePassword(nueva).addOnCompleteListener(t2 ->
+                                        Toast.makeText(this, t2.isSuccessful()
+                                                ? "Contraseña actualizada"
+                                                : "No se pudo cambiar la contraseña",
+                                                Toast.LENGTH_SHORT).show());
+                            }
+                        });
                     }
                 })
                 .setNegativeButton("Cancelar", null)
